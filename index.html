@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Install AeolusNet firmware</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root { --ink:#1d2a30; --muted:#5b6b72; --teal:#0f7c80; --bg:#f4f6f5; --card:#fff; --line:#d9e0df; --warn:#9a5b00; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.55 "Segoe UI", system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width:620px; margin:48px auto; padding:0 20px; }
+  h1 { font-size:28px; margin:0 0 4px; letter-spacing:-.01em; }
+  .sub { color:var(--muted); margin:0 0 28px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:22px 24px; margin-bottom:16px; }
+  .step { display:flex; gap:14px; }
+  .num { flex:none; width:28px; height:28px; border-radius:50%; background:var(--teal); color:#fff; font-weight:600;
+         display:grid; place-items:center; font-size:14px; margin-top:2px; }
+  .step h2 { font-size:17px; margin:0 0 6px; }
+  .step p { margin:0 0 10px; color:var(--muted); }
+  label.file { display:inline-block; padding:9px 16px; border:1px solid var(--teal); color:var(--teal); border-radius:8px;
+               cursor:pointer; font-weight:600; }
+  label.file:hover { background:#eef7f7; }
+  input[type=file] { position:absolute; left:-9999px; }
+  #fileStatus { margin-top:10px; font-size:14px; }
+  .ok { color:var(--teal); } .bad { color:#b3261e; }
+  button.go { font:inherit; font-weight:600; padding:11px 22px; border:0; border-radius:8px; background:var(--teal); color:#fff; cursor:pointer; }
+  button.go:disabled { background:#a9b8b8; cursor:not-allowed; }
+  .note { font-size:14px; color:var(--warn); }
+  details { margin-top:6px; } summary { cursor:pointer; font-weight:600; }
+  details li { margin:4px 0; color:var(--muted); }
+  code { background:#eef1f0; padding:1px 5px; border-radius:4px; font-size:14px; }
+  footer { color:var(--muted); font-size:13px; margin-top:28px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Install AeolusNet</h1>
+  <p class="sub">One-time firmware install for the Waveshare ESP32-C3-LCD-1.47. Takes about a minute. Use Chrome or Edge on a computer.</p>
+
+  <div class="card step">
+    <div class="num">1</div>
+    <div>
+      <h2>Plug in the board</h2>
+      <p>Connect the board to this computer with a USB-C <strong>data</strong> cable. Close any other program that might be using it (Arduino IDE, PlatformIO, the AeolusNet app).</p>
+    </div>
+  </div>
+
+  <div class="card step">
+    <div class="num">2</div>
+    <div>
+      <h2>Choose the firmware file</h2>
+      <p>In your download, open the <code>Firmware</code> folder and choose <code>AeolusNet_firmware_v1.0.bin</code>.</p>
+      <label class="file" for="fw">Choose file&hellip;</label>
+      <input type="file" id="fw" accept=".bin,application/octet-stream">
+      <div id="fileStatus"></div>
+    </div>
+  </div>
+
+  <div class="card step">
+    <div class="num">3</div>
+    <div>
+      <h2>Install</h2>
+      <p>Click <strong>Install AeolusNet</strong>, pick your board in the pop-up (often &ldquo;USB JTAG/serial debug unit&rdquo; or a COM port), click <strong>Connect</strong>, then <strong>Install</strong>.</p>
+      <esp-web-install-button id="installer">
+        <button slot="activate" class="go" id="goBtn" disabled>Install AeolusNet</button>
+        <span slot="unsupported" class="note">This browser can't talk to USB devices. Please open this page in Chrome or Edge on a computer.</span>
+        <span slot="not-allowed" class="note">This page must be opened over https to install firmware.</span>
+      </esp-web-install-button>
+      <p id="needFile" class="note" style="margin-top:10px">Choose the firmware file in step 2 first.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Board not listed, or the install stops?</summary>
+      <ol>
+        <li>Try another USB-C cable (some only charge) and another USB port.</li>
+        <li>Unplug the board. Hold the <strong>BOOT</strong> button, plug the board back in, then release BOOT. Try step 3 again.</li>
+        <li>When it finishes, if the screen stays dark, press the <strong>EN</strong> (reset) button once, or unplug and replug the board.</li>
+      </ol>
+    </details>
+  </div>
+
+  <footer>Your firmware file stays on your computer: this page reads it locally and sends it straight to the board over USB. Installed with <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.</footer>
+</main>
+
+<script>
+  const input = document.getElementById("fw");
+  const status = document.getElementById("fileStatus");
+  const installer = document.getElementById("installer");
+  const goBtn = document.getElementById("goBtn");
+  const needFile = document.getElementById("needFile");
+  let urls = [];
+
+  function reset(message) {
+    urls.forEach(URL.revokeObjectURL); urls = [];
+    installer.removeAttribute("manifest");
+    goBtn.disabled = true; needFile.hidden = false;
+    status.className = "bad"; status.textContent = message;
+  }
+
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return reset("");
+    const head = new Uint8Array(await file.slice(0, 1).arrayBuffer());
+    // A merged ESP32 image starts with the bootloader header byte 0xE9 and is well over 64 KB.
+    if (!file.name.toLowerCase().endsWith(".bin") || head[0] !== 0xE9 || file.size < 65536 || file.size > 4194304) {
+      return reset(`"${file.name}" isn't the AeolusNet firmware. Choose AeolusNet_firmware_v1.0.bin from the Firmware folder.`);
+    }
+    urls.forEach(URL.revokeObjectURL);
+    const binUrl = URL.createObjectURL(file);
+    const version = (file.name.match(/_v([\d.]+)\.bin$/i) || [, "1.0"])[1];
+    const manifest = {
+      name: "AeolusNet",
+      version,
+      new_install_prompt_erase: true,
+      builds: [{ chipFamily: "ESP32-C3", parts: [{ path: binUrl, offset: 0 }] }],
+    };
+    const manifestUrl = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: "application/json" }));
+    urls = [binUrl, manifestUrl];
+    installer.setAttribute("manifest", manifestUrl);
+    goBtn.disabled = false; needFile.hidden = true;
+    status.className = "ok";
+    status.textContent = `Ready: ${file.name} (${(file.size / 1024).toFixed(0)} KB)`;
+  });
+</script>
+</body>
+</html>
